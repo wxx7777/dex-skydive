@@ -25,17 +25,31 @@
 
 ## Demo
 
-Full 3-step bimanual drawer organization on **NVIDIA Isaac Lab 2.3 (RTX)**: left hand pulls open the drawer, right hand aligns and grasps the target cube via fixed-wrist RGB-D **GraspQP**, and left hand closes the drawer.
+Full 3-step bimanual drawer organization on **NVIDIA Isaac Lab 2.3 (RTX)**: ① left hand pulls open the drawer → ② right hand aligns and grasps the target cube via fixed-wrist RGB-D **GraspQP** → ③ left hand closes the drawer *(click either preview for the full-resolution MP4)*.
 
-<p align="center">
-  <img src="docs/assets/demo_bimanual_organizer.gif" alt="Bimanual Drawer Organizer Demo" width="88%" />
-</p>
+<table>
+  <tr>
+    <td width="43%" align="center">
+      <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-third-person-1080p.mp4">
+        <img src="docs/assets/demo_third_person.gif" alt="Third-Person RTX Bimanual Demo" width="100%" />
+      </a><br/>
+      <sub><b>Third-Person RTX View</b> · <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-third-person-1080p.mp4">HD MP4 (1440×1080 · 53s)</a></sub>
+    </td>
+    <td width="57%" align="center">
+      <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-showcase-1080p.mp4">
+        <img src="docs/assets/demo_bimanual_organizer.gif" alt="Onboard 3-View Bimanual Organizer Demo" width="100%" />
+      </a><br/>
+      <sub><b>Onboard 3-View (Ego + L/R Wrist)</b> · <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-showcase-1080p.mp4">HD MP4 (1080p · 41s)</a></sub>
+    </td>
+  </tr>
+</table>
 
 <p align="center">
   <sub>
-    Full-resolution MP4s in <a href="https://github.com/wxx7777/dex-skydive/releases/tag/v0.1.0">Release v0.1.0</a>:
-    <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-showcase-1080p.mp4">1080p 3-View Showcase (41s)</a> ·
-    <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-6view-rgbd-2k.mp4">2.5K 6-Stream RGB-D Cockpit (53s)</a>
+    Full HD MP4s in <a href="https://github.com/wxx7777/dex-skydive/releases/tag/v0.1.0">Release v0.1.0</a>:
+    <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-third-person-1080p.mp4">Third-Person RTX (1440×1080 · 53s)</a> ·
+    <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-showcase-1080p.mp4">Onboard 3-View Showcase (1080p · 41s)</a> ·
+    <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-6view-rgbd-2k.mp4">6-Stream RGB-D Cockpit (2.5K · 53s)</a>
   </sub>
 </p>
 

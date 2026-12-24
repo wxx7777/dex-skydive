@@ -25,16 +25,30 @@
 
 ## 实机演示
 
-**NVIDIA Isaac Lab 2.3 (RTX)** 上的完整三步双臂收纳任务：左手拉开抽屉 → 右手将目标块对准掌心后触发固定手腕 RGB-D **GraspQP** 力封闭抓放 → 左手推合抽屉。
+**NVIDIA Isaac Lab 2.3 (RTX)** 上的完整三步双臂收纳任务：① 左手拉开抽屉 → ② 右手将目标块对准掌心并触发固定手腕 RGB-D **GraspQP** 力封闭抓放 → ③ 左手推合抽屉（点击任意动图即可查看原版高清 MP4）。
 
-<p align="center">
-  <img src="docs/assets/demo_bimanual_organizer.gif" alt="双臂协作收纳演示" width="88%" />
-</p>
+<table>
+  <tr>
+    <td width="43%" align="center">
+      <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-third-person-1080p.mp4">
+        <img src="docs/assets/demo_third_person.gif" alt="第三视角 RTX 双臂演示" width="100%" />
+      </a><br/>
+      <sub><b>第三视角 RTX 全景</b> · <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-third-person-1080p.mp4">原版 MP4（1440×1080 · 53s）</a></sub>
+    </td>
+    <td width="57%" align="center">
+      <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-showcase-1080p.mp4">
+        <img src="docs/assets/demo_bimanual_organizer.gif" alt="机载三视角双臂协作收纳演示" width="100%" />
+      </a><br/>
+      <sub><b>机载三视角（头部 + 左右腕下）</b> · <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-showcase-1080p.mp4">原版 MP4（1080p · 41s）</a></sub>
+    </td>
+  </tr>
+</table>
 
 <p align="center">
   <sub>
     原版高清 MP4 下载（<a href="https://github.com/wxx7777/dex-skydive/releases/tag/v0.1.0">Release v0.1.0</a>）：
-    <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-showcase-1080p.mp4">1080p 三视角精剪版（41s）</a> ·
+    <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-third-person-1080p.mp4">第三视角 RTX 同步版（1440×1080 · 53s）</a> ·
+    <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-showcase-1080p.mp4">1080p 机载三视角精剪版（41s）</a> ·
     <a href="https://github.com/wxx7777/dex-skydive/releases/download/v0.1.0/bimanual-organizer-6view-rgbd-2k.mp4">2.5K 六路 RGB-D 控制台录屏（53s）</a>
   </sub>
 </p>
