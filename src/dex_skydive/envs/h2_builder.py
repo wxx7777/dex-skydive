@@ -25,14 +25,12 @@ from scipy.spatial.transform import Rotation
 
 from ..robot import (
     ACTIVE_ARM_JOINTS,
-    DEFAULT_H2_DESC_DIR,
-    DEFAULT_H2_MJCF_OUT_DIR,
-    DEFAULT_SHARPA_WAVE01_DIR,
     FIXED_POSTURE_Q,
     GRASP_SITE_LOCAL,
     WRIST_CAM_LOCAL,
     WRIST_MOUNT_PITCH_DEG,
     WRIST_MOUNT_POS,
+    get_asset_paths,
 )
 
 
@@ -207,12 +205,17 @@ def _copy_sharpa_subtree(
 
 
 def build_h2_dual_sharpa_mjcf(
-    h2_desc_dir: str = DEFAULT_H2_DESC_DIR,
-    sharpa_wave01_dir: str = DEFAULT_SHARPA_WAVE01_DIR,
-    out_dir: str = DEFAULT_H2_MJCF_OUT_DIR,
+    h2_desc_dir: str | None = None,
+    sharpa_wave01_dir: str | None = None,
+    out_dir: str | None = None,
     force: bool = False,
 ) -> Path:
     """Generate and save ``h2_dual_sharpa.xml`` (Unitree H2 + Left & Right Sharpa Wave 22-DoF)."""
+    paths = get_asset_paths()
+    h2_desc_dir = h2_desc_dir or paths["h2_desc_dir"]
+    sharpa_wave01_dir = sharpa_wave01_dir or paths["sharpa_wave01_dir"]
+    out_dir = out_dir or paths["h2_mjcf_out_dir"]
+
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     xml_out = out / "h2_dual_sharpa.xml"
@@ -226,7 +229,21 @@ def build_h2_dual_sharpa_mjcf(
     h2_dir = Path(h2_desc_dir)
     urdf_path = h2_dir / "H2.urdf"
     if not urdf_path.is_file():
-        raise FileNotFoundError(f"Unitree H2 URDF not found: {urdf_path}")
+        raise FileNotFoundError(
+            f"Unitree H2 URDF not found: {urdf_path}\n"
+            "Run `bash scripts/setup_local_mujoco.sh` for a ~60s no-GPU local MuJoCo setup, "
+            "or set DEX_ISAAC_ROOT to an existing asset directory."
+        )
+
+    for side in ("left", "right"):
+        hand = f"{side}_sharpa_wave"
+        hand_xml = Path(sharpa_wave01_dir) / hand / f"{hand}.xml"
+        if not hand_xml.is_file():
+            raise FileNotFoundError(
+                f"Sharpa Wave MJCF not found: {hand_xml}\n"
+                "Run `bash scripts/setup_local_mujoco.sh` for a ~60s no-GPU local MuJoCo setup, "
+                "or set DEX_ISAAC_ROOT to an existing asset directory."
+            )
 
     urdf = ET.parse(str(urdf_path)).getroot()
 

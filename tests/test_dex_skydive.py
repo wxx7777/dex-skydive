@@ -99,13 +99,19 @@ def test_layered_control_directions_and_undo(h2_assets):
         assert "Hold" in st_hold["last_message"]
 
         cb = st_hold["cerebellum"]
-        assert "GraspQP" in cb["solver"]
+        if cb.get("solver_backend") == "local_compliant":
+            assert "Local Compliant" in cb["solver"]
+        else:
+            assert "GraspQP" in cb["solver"]
         assert cb["active_side"] == "right"
         assert set(cb["slip_guard_both"]) == {"left", "right"}
 
         arm_targets = {side: q.copy() for side, q in env.controller.arm_target_q.items()}
         st_sp = env.apply_command("space")
-        assert "GraspQP" in st_sp["last_message"]
+        if cb.get("solver_backend") == "local_compliant":
+            assert "本地柔顺抓取" in st_sp["last_message"]
+        else:
+            assert "GraspQP" in st_sp["last_message"]
         for side, q in arm_targets.items():
             np.testing.assert_array_equal(env.controller.arm_target_q[side], q)
         assert "手腕" in env.apply_command("v")["last_message"]

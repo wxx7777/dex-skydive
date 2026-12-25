@@ -90,16 +90,20 @@ Head Ego (`25–135 cm`) + Left & Right Palmar Wrist (`4–65 cm`) RGB-D cameras
 
 ## Quickstart
 
-### 1. Run CPU Tests Locally (macOS / Linux · Python `3.11–3.13`)
+### 1. No GPU? Try It on macOS / Linux in 60s (Local MuJoCo Cockpit)
+
+Launch the full **58-DoF Unitree H2 + Dual Sharpa Wave** interactive web cockpit — complete with 14-DoF collision-safe QP-IK and 6-stream onboard RGB-D — directly on a laptop (**no NVIDIA GPU or 25 GB Isaac Sim required**, sparse-checking out only the lightweight H2/Sharpa MJCF meshes):
 
 ```bash
 git clone https://github.com/wxx7777/dex-skydive.git && cd dex-skydive
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-pytest -v -rs
+bash scripts/setup_local_mujoco.sh      # creates .venv, fetches H2 + Sharpa MJCF, verifies RGB-D (~30–60s)
+source .venv/bin/activate
+dex-skydive serve --task pick_place     # open http://127.0.0.1:8765 in your browser
 ```
 
-### 2. Launch Full GPU Simulators (NVIDIA RTX · Ubuntu 22.04)
+> **Automatic CPU fallback:** On macOS / Linux laptops without CUDA or `graspqp`, pressing `Space` automatically falls back to the built-in **tactile compliant grasp** (preserving fixed-wrist semantics, opposing-contact physical verification, and 50 Hz Slip-Guard). Connect the Python client immediately with `python examples/agent_client.py --url http://127.0.0.1:8765 --engine mujoco`, or run regression tests with `pip install -e ".[dev]" && pytest -v -rs`.
+
+### 2. Full GPU Simulators: NVIDIA Isaac Lab RTX + 22-DoF GraspQP (Ubuntu 22.04)
 
 **Tested GPU Requirements:** NVIDIA RTX GPU with `≥ 16 GB` VRAM (tested on RTX 4090 24 GB; both servers combined use `~8.1 GB` VRAM), NVIDIA Driver `≥ 550`, CUDA `12.x`, and `~25 GB` free disk space for Isaac Sim 5.1 + robot assets.
 
@@ -179,7 +183,7 @@ See [`examples/agent_client.py`](examples/agent_client.py) for a complete runnab
 | GraspQP RGB-D solve latency & surface penetration | `~1.3–1.6 s` · `0.0–0.5 mm` penetration |
 | Isaac Lab `standard` 3-step bimanual organizer | `2 / 2` seeds (`seed=0, 1`) `SUCCESS = True` |
 | MuJoCo `pick_place` bimanual grasp & 1.0s tray hold | `3 / 3` seeds (`seed=0, 1, 2`) `SUCCESS = True` |
-| Automated regression suite (`pytest`) | `53 / 53` passed on 4090 GPU · `49` CPU CI tests across Python `3.11–3.13` |
+| Automated regression suite (`pytest`) | `56 / 56` passed locally & on GPU · `52` asset-free CPU CI tests across Python `3.11–3.13` |
 
 </details>
 

@@ -90,16 +90,20 @@
 
 ## 快速开始
 
-### 1. 本地 CPU 运行回归测试（macOS / Linux · Python `3.11–3.13`）
+### 1. 无 GPU？在 macOS / Linux 上 60 秒本地试玩（MuJoCo 网页控制台）
+
+无需 NVIDIA 显卡或 25 GB Isaac Sim，在普通笔记本上即可直接运行完整 **58-DoF 宇树 H2 + 双 Sharpa 灵巧手** 交互式控制台（含 14-DoF 防自碰 QP-IK 与 6 路机载 RGB-D，仅稀疏拉取轻量 H2/Sharpa 模型）：
 
 ```bash
 git clone https://github.com/wxx7777/dex-skydive.git && cd dex-skydive
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-pytest -v -rs
+bash scripts/setup_local_mujoco.sh      # 自动建 .venv、拉取 H2+Sharpa 模型并校验 RGB-D（约 30–60 秒）
+source .venv/bin/activate
+dex-skydive serve --task pick_place     # 浏览器打开 http://127.0.0.1:8765 即可键鼠操控
 ```
 
-### 2. 部署完整 GPU 仿真环境（NVIDIA RTX · Ubuntu 22.04）
+> **无显卡自动回退说明**：在未安装 CUDA 或 `graspqp` 的 macOS / CPU 电脑上，按 `Space` 会自动优雅回退为内置**本地触觉柔顺抓取**（保留固定手腕逻辑、真实物理对向接触校验与 50 Hz 防滑保护）。也可立即运行 `python examples/agent_client.py --url http://127.0.0.1:8765 --engine mujoco` 接入 Python Agent，或通过 `pip install -e ".[dev]" && pytest -v -rs` 运行回归测试。
+
+### 2. 完整 GPU 仿真环境：NVIDIA Isaac Lab RTX + 22-DoF GraspQP（Ubuntu 22.04）
 
 **已验证硬件/驱动环境**：NVIDIA RTX GPU（显存 `≥ 16 GB`，实测 RTX 4090 24 GB，双引擎并行约占 `8.1 GB`）、驱动 `≥ 550`、CUDA `12.x`，磁盘预留 `~25 GB`（用于 Isaac Sim 5.1 与机器人资产）。
 
@@ -179,7 +183,7 @@ MuJoCo（`:8765`）与 Isaac Lab（`:8766`）语义完全一致：
 | GraspQP RGB-D 求解耗时与表面穿模 | `~1.3–1.6 s` · `0.0–0.5 mm` 穿模 |
 | Isaac Lab `standard` 三步双臂收纳 | `2 / 2` 随机种子（`seed=0, 1`）`SUCCESS = True` |
 | MuJoCo `pick_place` 抓放并稳持 1.0s | `3 / 3` 随机种子（`seed=0, 1, 2`）`SUCCESS = True` |
-| 自动化测试集（`pytest`） | `53 / 53` 项 4090 GPU 全量通过 · `49` 项 CPU CI（Python `3.11–3.13`）全绿 |
+| 自动化测试集（`pytest`） | 本地/GPU 全量 `56 / 56` 通过 · `52` 项无资产 CPU CI（Python `3.11–3.13`）全绿 |
 
 </details>
 

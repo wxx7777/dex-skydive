@@ -499,3 +499,68 @@ def test_mujoco_align_upright_syncs_fk_when_clamped_or_guarded(monkeypatch, task
     # Target rotation must stay synced to actual FK (not overwritten with unreachable 85° goal!)
     assert float(np.linalg.norm((ctrl.target_rot["right"] * r_before.inv()).as_rotvec())) < 0.05
     assert float(np.linalg.norm((ctrl.target_rot["right"] * r_goal.inv()).as_rotvec())) > 0.30
+
+
+def test_local_compliant_cerebellum_fallback_reject_and_hold(monkeypatch, task):
+    from dex_skydive.core.cerebellum import SharpaCerebellum
+
+    # Initialize real local CPU fallback cerebellum (no CUDA / no GraspQP required)
+    cb = SharpaCerebellum.__new__(SharpaCerebellum)
+    cb.env = task
+    cb.dual_graspqp = None
+    cb.solver_backend = "local_compliant"
+    cb.backend_note = "CUDA GPU not available"
+    cb._init_state()
+    cb.reset()
+    task.cerebellum = cb
+
+    tel0 = cb.telemetry()
+    assert tel0["solver_backend"] == "local_compliant"
+    assert tel0["backend_label"] == "Local Compliant (CPU)"
+
+    # 1. Empty air grasp -> honestly rejects without activating slip guard
+    monkeypatch.setattr(
+        task,
+        "sense_contacts",
+        lambda side=None: {"TH": "none", "FF": "none", "MF": "none", "RF": "none", "LF": "none"},
+    )
+    st_miss = task.apply_command("space")
+    assert st_miss["grasp_state"]["holding"] is False
+    assert cb.slip_guard_active["right"] is False
+    assert "未检测到有效对向接触" in st_miss["last_message"]
+
+    # 2. Genuine opposing tactile contact + valid span -> holds and activates Slip-Guard
+    monkeypatch.setattr(
+        task,
+        "sense_contacts",
+        lambda side=None: {"TH": "object", "FF": "object", "MF": "object", "RF": "none", "LF": "none"},
+    )
+    monkeypatch.setattr(cb, "_tip_span_mm", lambda side, *a, **k: 64.0)
+    st_hit = task.apply_command("space")
+    assert st_hit["grasp_state"]["holding"] is True
+    assert st_hit["grasp_state"]["contact_ok"] is True
+    assert cb.slip_guard_active["right"] is True
+    assert "本地柔顺抓取" in st_hit["last_message"]
+
+
+def test_resolve_asset_root_env_and_local_fallback(monkeypatch, tmp_path):
+    from dex_skydive import robot
+
+    custom = tmp_path / "custom_root"
+    monkeypatch.setenv("DEX_ISAAC_ROOT", str(custom))
+    assert robot.resolve_asset_root() == str(custom)
+
+    monkeypatch.delenv("DEX_ISAAC_ROOT", raising=False)
+    monkeypatch.setattr(robot, "_LEGACY_ISAAC_ROOT", tmp_path / "nonexistent_isaac")
+    resolved = robot.resolve_asset_root()
+    assert resolved == str(robot._LOCAL_ASSET_ROOT)
+
+
+def test_cli_serve_missing_assets_exits_with_friendly_hint(monkeypatch, tmp_path, capsys):
+    from dex_skydive.cli import main
+
+    monkeypatch.setenv("DEX_ISAAC_ROOT", str(tmp_path / "empty_assets"))
+    rc = main(["serve", "--task", "pick_place"])
+    captured = capsys.readouterr().out
+    assert rc == 2
+    assert "setup_local_mujoco.sh" in captured

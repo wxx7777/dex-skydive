@@ -32,11 +32,17 @@ def main(argv: list[str] | None = None) -> int:
     serve_p = sub.add_parser("serve", help="Start the Skydive-friendly web cockpit server")
     serve_p.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     serve_p.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
-    serve_p.add_argument("--task", default="stand_pin", help="Initial task id (default: stand_pin)")
+    serve_p.add_argument("--task", default="pick_place", help="Initial task id (default: pick_place)")
     serve_p.add_argument("--seed", type=int, default=0, help="Initial random seed")
     serve_p.add_argument("--width", type=int, default=560, help="Per-camera render width")
     serve_p.add_argument("--height", type=int, default=420, help="Per-camera render height")
     serve_p.add_argument("--fps", type=float, default=15.0, help="Target camera FPS")
+    serve_p.add_argument(
+        "--grasp-backend",
+        default=os.environ.get("DEX_GRASP_BACKEND", "auto"),
+        choices=["auto", "graspqp", "local"],
+        help="Grasp solver backend: auto (GPU GraspQP with CPU tactile fallback), graspqp, or local",
+    )
     serve_p.add_argument(
         "--grader-log-dir",
         default=os.environ.get("DEX_GRADER_LOG_DIR", ""),
@@ -53,12 +59,29 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "serve":
+        os.environ["DEX_GRASP_BACKEND"] = args.grasp_backend
         gl = _configure_gl_backend()
+        from .robot import get_asset_paths
+
+        paths = get_asset_paths()
+        h2_urdf = Path(paths["h2_desc_dir"]) / "H2.urdf"
+        if not h2_urdf.is_file():
+            print(
+                f"[dex-skydive] ERROR: Unitree H2 / Sharpa Wave robot assets not found under:\n"
+                f"  {paths['asset_root']}\n"
+                f"Run `bash scripts/setup_local_mujoco.sh` to fetch lightweight MuJoCo assets (~60s, no GPU needed),\n"
+                f"or set DEX_ISAAC_ROOT to an existing asset directory."
+            )
+            return 2
+
         import uvicorn
 
         from .web.server import create_app
 
-        print(f"[dex-skydive] MUJOCO_GL={gl} | task={args.task} | http://{args.host}:{args.port}")
+        print(
+            f"[dex-skydive] MUJOCO_GL={gl} | grasp_backend={args.grasp_backend} | "
+            f"assets={paths['asset_root']} | task={args.task} | http://{args.host}:{args.port}"
+        )
         app = create_app(
             task_id=args.task,
             seed=args.seed,

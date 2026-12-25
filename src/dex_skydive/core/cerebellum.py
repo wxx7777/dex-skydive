@@ -1,10 +1,15 @@
-"""MuJoCo Dual-Hand Sharpa Wave 22-DoF Cerebellum powered by open-source ETH RSL GraspQP.
+"""MuJoCo Dual-Hand Sharpa Wave 22-DoF Cerebellum (GPU ETH RSL GraspQP + no-GPU Local Fallback).
 
-Both Left and Right Sharpa Wave 22-DoF hands on Unitree H2 use ``leggedrobotics/graspqp``
-(GPU Warp SDF + qpth Force-Closure QP) with a fixed wrist during grasping. Placement and alignment also use arm IK.
+On NVIDIA CUDA hosts with ``leggedrobotics/graspqp`` installed, BOTH Left and Right Sharpa Wave
+22-DoF hands use GPU Warp SDF + qpth Force-Closure QP with a fixed wrist during grasping.
+On CPU-only laptops (macOS / Linux without CUDA or GraspQP), ``SharpaCerebellum`` automatically
+falls back to a zero-dependency tactile compliant grasp engine using the exact same fixed-wrist
+semantics, opposing-contact physical verification, and 50 Hz Slip-Guard reflex.
 """
 from __future__ import annotations
 
+import os
+import time
 from typing import TYPE_CHECKING, Any, Sequence
 
 import mujoco
@@ -13,28 +18,67 @@ from scipy.spatial.transform import Rotation
 
 from ..rgbd_perception import surface_distances_to_points
 from ..robot import SIDES
+from .controller import FINGER_DEFS, FINGER_ORDER, HAND_PRESETS
 
 _FINGER_IDX = {"TH": 0, "FF": 1, "MF": 2, "RF": 3, "LF": 4}
+_FINGER_JOINTS: dict[str, tuple[int, ...]] = {
+    "TH": (0, 1, 2, 3, 4),
+    "FF": (5, 6, 7, 8),
+    "MF": (9, 10, 11, 12),
+    "RF": (13, 14, 15, 16),
+    "LF": (17, 18, 19, 20, 21),
+}
 
 if TYPE_CHECKING:
     from ..envs.base import BaseDexterousTask
 
 
+def _try_init_graspqp(device: str, backend: str) -> tuple[Any | None, str, str]:
+    """Attempt to initialize GPU GraspQP; gracefully fall back to local CPU compliant grasp when absent."""
+    req = (backend or "auto").strip().lower()
+    if req not in ("auto", "graspqp", "local"):
+        raise ValueError(f"Unknown grasp backend '{backend}'. Expected one of: auto, graspqp, local")
+    if req == "local":
+        return None, "local_compliant", "DEX_GRASP_BACKEND=local"
+
+    if req == "auto" and str(device).startswith("cuda"):
+        try:
+            import torch
+
+            if not torch.cuda.is_available():
+                return None, "local_compliant", "CUDA GPU not available"
+        except Exception as exc:
+            return None, "local_compliant", f"PyTorch/CUDA unavailable ({type(exc).__name__})"
+
+    try:
+        from ..graspqp_hand import DualSharpaGraspQPCerebellum
+
+        dual = DualSharpaGraspQPCerebellum(device=device, batch_size=12, friction=0.65)
+        # Zero privilege: NEVER register simulator scene CAD meshes! Warm up generic kernels only.
+        dual.warmup()
+        return dual, "graspqp", ""
+    except Exception as exc:
+        if req == "graspqp":
+            raise
+        return None, "local_compliant", f"GraspQP unavailable ({type(exc).__name__}: {exc})"
+
+
 class SharpaCerebellum:
-    """Dual-hand GPU GraspQP cerebellum + per-hand Slip-Guard for MuJoCo Unitree H2 + Dual Sharpa."""
+    """Dual-hand 22-DoF cerebellum (GPU GraspQP or CPU tactile fallback) + per-hand Slip-Guard."""
 
     DROP_CONTACT_LOSS_TICKS = 8  # 0.16s continuous zero contact -> genuinely dropped
 
-    def __init__(self, env: BaseDexterousTask, device: str = "cuda:0") -> None:
-        from ..graspqp_hand import DualSharpaGraspQPCerebellum
-
+    def __init__(self, env: BaseDexterousTask, device: str = "cuda:0", backend: str | None = None) -> None:
         self.env = env
-        self.dual_graspqp = DualSharpaGraspQPCerebellum(device=device, batch_size=12, friction=0.65)
+        chosen = backend if backend is not None else os.environ.get("DEX_GRASP_BACKEND", "auto")
+        self.dual_graspqp, self.solver_backend, self.backend_note = _try_init_graspqp(device, chosen)
         self._init_state()
-        # Zero privilege: NEVER register simulator scene CAD meshes! Warm up generic kernels only.
-        self.dual_graspqp.warmup()
 
     def _init_state(self) -> None:
+        if not hasattr(self, "solver_backend"):
+            self.solver_backend = "graspqp" if getattr(self, "dual_graspqp", None) is not None else "local_compliant"
+        if not hasattr(self, "backend_note"):
+            self.backend_note = ""
         self.slip_guard_active: dict[str, bool] = {"left": False, "right": False}
         self.locked_hand_q: dict[str, np.ndarray | None] = {"left": None, "right": None}
         self.mode_label: dict[str, str] = {"left": "待命", "right": "待命"}
@@ -43,18 +87,33 @@ class SharpaCerebellum:
         self.holding: dict[str, bool] = {"left": False, "right": False}
         self.held_object: dict[str, str | None] = {"left": None, "right": None}
         self._lost_contact_ticks: dict[str, int] = {"left": 0, "right": 0}
+        self._local_telemetry: dict[str, dict[str, Any]] = {
+            "left": {"solver": "Local Compliant Tactile (CPU)", "last_contacts": 0, "last_solve_ms": 0.0},
+            "right": {"solver": "Local Compliant Tactile (CPU)", "last_contacts": 0, "last_solve_ms": 0.0},
+        }
 
     def reset(self) -> None:
+        idle_label = (
+            "GraspQP 22-DoF 待命"
+            if self.solver_backend == "graspqp"
+            else "本地柔顺抓取待命（CPU 回退）"
+        )
         for s in SIDES:
             self.slip_guard_active[s] = False
             self.locked_hand_q[s] = None
-            self.mode_label[s] = "GraspQP 22-DoF 待命"
+            self.mode_label[s] = idle_label
             self.solver_ok[s] = False
             self.contact_ok[s] = False
             self.holding[s] = False
             self.held_object[s] = None
             self._lost_contact_ticks[s] = 0
-            self.dual_graspqp.hand(s).reset_telemetry()
+            self._local_telemetry[s] = {
+                "solver": "Local Compliant Tactile (CPU)",
+                "last_contacts": 0,
+                "last_solve_ms": 0.0,
+            }
+            if self.dual_graspqp is not None:
+                self.dual_graspqp.hand(s).reset_telemetry()
 
     def release_guard(self, side: str) -> None:
         """Return just this hand to manual control without changing the opposite grip."""
@@ -172,6 +231,9 @@ class SharpaCerebellum:
         self.release_guard(s)
         self.solver_ok[s] = False
 
+        if self.dual_graspqp is None:
+            return self._local_compliant_grasp_single(s)
+
         p_palm, r_palm = ctrl.get_palm_pose(s)
         q_cur = self.env.data.qpos[ctrl.hand_qadr[s]].copy()
         cams = self.env.get_depth_observations()
@@ -252,6 +314,117 @@ class SharpaCerebellum:
         return (
             f"GraspQP {side_cn} 22-DoF 力封闭抓稳 ✓（{res.target_object} · 触觉∩表面 {len(verified_fingers)}指 · "
             f"E_fc={res.e_fc:.2f} · 贴面 {res.e_dis_mm:.1f}mm · 穿模 {res.e_pen_mm:.1f}mm · 指距 {span_txt} · {res.solve_ms:.0f}ms）"
+        )
+
+    def _local_compliant_grasp_single(self, s: str) -> str:
+        """Zero-GPU tactile compliant fixed-wrist grasp fallback for macOS / CPU laptops.
+
+        Uses progressive per-finger closure with live tactile stop + preload, followed by the exact
+        same opposing-contact physical verification and 50 Hz Slip-Guard used by GPU GraspQP.
+        """
+        t0 = time.perf_counter()
+        ctrl = self.env.controller
+        side_cn = "左手" if s == "left" else "右手"
+        cur_mode = ctrl.preset[s]
+        eff_mode = "power" if cur_mode == "open" else cur_mode
+        if cur_mode == "open":
+            ctrl.preset[s] = eff_mode
+
+        preset_cfg = HAND_PRESETS[eff_mode]
+        q_open = preset_cfg["open"]
+        q_closed = preset_cfg["closed"]
+        lo_h, hi_h = ctrl.hand_low[s], ctrl.hand_high[s]
+
+        # Stage 1: Open envelope slightly to frame the target without moving the wrist.
+        q_pre = np.clip(0.92 * q_open + 0.08 * q_closed + ctrl.finger_trim[s], lo_h, hi_h)
+        self._move_hand(s, q_pre, steps=4)
+
+        # Stage 2: Per-finger progressive tactile compliant closure.
+        finger_curl = {f: 0.08 for f in FINGER_ORDER}
+        finger_lock_curl: dict[str, float | None] = {f: None for f in FINGER_ORDER}
+        opposing_ticks = 0
+
+        for step_idx in range(20):
+            target_c = min(1.0, 0.12 + 0.048 * step_idx)
+            cfingers = self._contacting_fingers(s)
+            for f in FINGER_ORDER:
+                if f in cfingers and finger_lock_curl[f] is None:
+                    # Lock each contacting finger with gentle preload so it grips firmly without ejecting the object
+                    finger_lock_curl[f] = min(1.0, finger_curl[f] + 0.14)
+                if finger_lock_curl[f] is not None:
+                    finger_curl[f] = min(finger_lock_curl[f], finger_curl[f] + 0.05)
+                else:
+                    finger_curl[f] = target_c
+
+            q_cmd = q_open.copy()
+            for f in FINGER_ORDER:
+                c_f = finger_curl[f]
+                idxs = list(_FINGER_JOINTS[f])
+                q_cmd[idxs] = (1.0 - c_f) * q_open[idxs] + c_f * q_closed[idxs]
+            q_cmd = np.clip(q_cmd + ctrl.finger_trim[s], lo_h, hi_h)
+            ctrl.hand_target_q[s] = q_cmd
+            ctrl.write_all_ctrl()
+            self.env._step_raw_physics(1)
+
+            cf_now = self._contacting_fingers(s)
+            span_now = self._tip_span_mm(s, active_fingers=cf_now)
+            if self._is_opposing_hold(cf_now, eff_mode, span_now, is_initial=True):
+                opposing_ticks += 1
+                if opposing_ticks >= 4:
+                    break
+            else:
+                opposing_ticks = 0
+
+        # Apply gentle extra inward preload on contacting flexion joints before settle
+        cf_pre = self._contacting_fingers(s)
+        if cf_pre:
+            q_hold = ctrl.hand_target_q[s].copy()
+            for f in cf_pre:
+                for j_idx in FINGER_DEFS[f]["flex"]:
+                    q_hold[j_idx] += 0.06
+            ctrl.hand_target_q[s] = np.clip(q_hold, lo_h, hi_h)
+            ctrl.write_all_ctrl()
+        self.env._step_raw_physics(10)
+
+        # Stage 3: Unified physical opposing-contact verification (never fakes a grasp!)
+        cfingers = self._contacting_fingers(s)
+        span_mm = self._tip_span_mm(s, active_fingers=cfingers)
+        contact_valid = self._is_opposing_hold(cfingers, eff_mode, span_mm, is_initial=True)
+        span_txt = f"{span_mm:.0f}mm" if span_mm is not None else "--"
+        solve_ms = (time.perf_counter() - t0) * 1000.0
+        self._local_telemetry[s] = {
+            "solver": "Local Compliant Tactile (CPU)",
+            "last_contacts": len(cfingers),
+            "last_solve_ms": round(solve_ms, 1),
+        }
+
+        if not contact_valid:
+            ctrl.curl[s] = 0.05
+            ctrl.hand_target_q[s] = ctrl.compute_hand_target(s, curl=0.05)
+            ctrl.write_all_ctrl()
+            self.env._step_raw_physics(10)
+            self.solver_ok[s] = False
+            self.contact_ok[s] = False
+            self.holding[s] = False
+            self.held_object[s] = None
+            self.mode_label[s] = f"本地柔顺拒抓 ({len(cfingers)}指 · {span_txt})"
+            return (
+                f"本地柔顺抓取 {side_cn}（CPU 回退）未检测到有效对向接触"
+                f"（接触={cfingers}，指距 {span_txt}），已自动张开，请将目标对准掌心后按 Space 重抓！"
+            )
+
+        self.solver_ok[s] = True
+        self.contact_ok[s] = True
+        self.holding[s] = True
+        self.held_object[s] = "本地触觉目标"
+        self._lost_contact_ticks[s] = 0
+        self.locked_hand_q[s] = ctrl.hand_target_q[s].copy()
+        self.slip_guard_active[s] = True
+        ctrl.curl[s] = float(np.clip(np.mean(list(finger_curl.values())), 0.25, 0.95))
+        self.mode_label[s] = f"本地柔顺抓稳 ✓ ({len(cfingers)}指 · CPU回退)"
+        return (
+            f"本地柔顺抓取 {side_cn} ✓（触觉验证 {len(cfingers)}指 · 指距 {span_txt} · {solve_ms:.0f}ms · "
+            f"无 CUDA 自动回退，配置 CUDA+GraspQP 可启用 22-DoF 力封闭）"
         )
 
     def _move_hand(self, side: str, target: np.ndarray, steps: int) -> None:
@@ -372,7 +545,10 @@ class SharpaCerebellum:
 
     def telemetry(self) -> dict[str, Any]:
         s = self.env.controller.active_side
-        t = dict(self.dual_graspqp.hand(s).last_telemetry)
+        if self.dual_graspqp is not None:
+            t = dict(self.dual_graspqp.hand(s).last_telemetry)
+        else:
+            t = dict(self._local_telemetry.get(s, {}))
         cf_by_side = {sd: self._contacting_fingers(sd) for sd in SIDES}
         grasp_by_side = {
             sd: {
@@ -386,6 +562,9 @@ class SharpaCerebellum:
         }
         return {
             "active_side": s,
+            "solver_backend": self.solver_backend,
+            "backend_label": "GraspQP 22-DoF" if self.solver_backend == "graspqp" else "Local Compliant (CPU)",
+            "backend_note": self.backend_note,
             "slip_guard": bool(self.slip_guard_active[s]),
             "slip_guard_both": dict(self.slip_guard_active),
             "mode": self.mode_label[s],

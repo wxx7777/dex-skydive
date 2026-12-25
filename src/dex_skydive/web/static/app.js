@@ -203,19 +203,22 @@
       }
     }
 
-    // GraspQP 22-DoF Hand-Only Cerebellum + 14-DoF QP-IK status
+    // GraspQP 22-DoF / Local CPU Compliant Cerebellum + 14-DoF QP-IK status
     const cb = st.cerebellum || {};
     const cerebPill = document.getElementById("cerebPill");
     if (cerebPill) {
       const sLbl = cmode === "both" ? "双手L+R" : (c.active_side === "left" ? "左手L" : "右手R");
+      const isLocal = cb.solver_backend === "local_compliant";
+      const engineLbl = isLocal ? "本地柔顺(CPU)" : "GraspQP";
       const ikMin = (ik.min_arm_arm_mm != null && ik.min_arm_arm_mm < 500) ? ` · 臂距${Math.round(ik.min_arm_arm_mm)}mm` : "";
       if (cb.slip_guard) {
-        const efc = cb.last_e_fc != null ? ` · E_fc=${Number(cb.last_e_fc).toFixed(2)}` : "";
-        const pen = cb.last_e_pen_mm != null ? ` · 穿模${Number(cb.last_e_pen_mm).toFixed(1)}mm` : "";
-        cerebPill.textContent = `GraspQP ${sLbl} ✓ (${cb.last_contacts || 0}点${efc}${pen}${ikMin})`;
+        const efc = (!isLocal && cb.last_e_fc != null) ? ` · E_fc=${Number(cb.last_e_fc).toFixed(2)}` : "";
+        const pen = (!isLocal && cb.last_e_pen_mm != null) ? ` · 穿模${Number(cb.last_e_pen_mm).toFixed(1)}mm` : "";
+        const cntLabel = isLocal ? `${cb.last_contacts || 0}指` : `${cb.last_contacts || 0}点`;
+        cerebPill.textContent = `${engineLbl} ${sLbl} ✓ (${cntLabel}${efc}${pen}${ikMin})`;
         cerebPill.className = "cereb-pill active";
       } else {
-        cerebPill.textContent = `GraspQP ${sLbl} · ${cb.mode || "待命"} · QP-IK 14-DoF${ikMin}`;
+        cerebPill.textContent = `${engineLbl} ${sLbl} · ${cb.mode || "待命"} · QP-IK 14-DoF${ikMin}`;
         cerebPill.className = "cereb-pill";
       }
     }

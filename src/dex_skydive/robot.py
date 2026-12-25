@@ -1,10 +1,49 @@
 """Unitree H2 and Sharpa Wave conventions shared by both simulators and GraspQP."""
 import os
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
 
-DEFAULT_ISAAC_ROOT = os.environ.get("DEX_ISAAC_ROOT", "/data/isaac").rstrip("/")
+_LEGACY_ISAAC_ROOT = Path("/data/isaac")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_LOCAL_ASSET_ROOT = _REPO_ROOT / ".assets" / "dex_root"
+_USER_CACHE_ROOT = Path.home() / ".cache" / "dex-skydive"
+
+
+def resolve_asset_root() -> str:
+    """Resolve the Unitree H2 / Sharpa Wave asset root across GPU servers and local laptops.
+
+    Priority:
+      1. Explicit ``DEX_ISAAC_ROOT`` environment variable.
+      2. Existing ``/data/isaac`` installation (default Ubuntu GPU host layout).
+      3. Repo-local ``.assets/dex_root`` when running from a cloned repository (gitignored).
+      4. User cache directory ``~/.cache/dex-skydive`` for non-editable installs.
+    """
+    env_root = os.environ.get("DEX_ISAAC_ROOT", "").strip()
+    if env_root:
+        return env_root.rstrip("/")
+    if (_LEGACY_ISAAC_ROOT / "assets" / "unitree_ros" / "robots" / "h2_description" / "H2.urdf").is_file():
+        return str(_LEGACY_ISAAC_ROOT)
+    if _LOCAL_ASSET_ROOT.is_dir() or (_REPO_ROOT / "pyproject.toml").is_file():
+        return str(_LOCAL_ASSET_ROOT)
+    return str(_USER_CACHE_ROOT)
+
+
+def get_asset_paths(asset_root: str | None = None) -> dict[str, str]:
+    """Return resolved Unitree H2, Sharpa Wave, MJCF, USD, and GraspQP cache paths."""
+    root = (asset_root or resolve_asset_root()).rstrip("/")
+    return {
+        "asset_root": root,
+        "h2_desc_dir": f"{root}/assets/unitree_ros/robots/h2_description",
+        "sharpa_wave01_dir": f"{root}/assets/sharpa-urdf-usd-xml/wave_01",
+        "h2_mjcf_out_dir": f"{root}/h2_dual_sharpa_mjcf",
+        "h2_usd_asset_dir": f"{root}/h2_sharpa_assets",
+        "graspqp_dual_cache": f"{root}/graspqp_dual_sharpa",
+    }
+
+
+DEFAULT_ISAAC_ROOT = resolve_asset_root()
 DEFAULT_H2_DESC_DIR = f"{DEFAULT_ISAAC_ROOT}/assets/unitree_ros/robots/h2_description"
 DEFAULT_SHARPA_WAVE01_DIR = f"{DEFAULT_ISAAC_ROOT}/assets/sharpa-urdf-usd-xml/wave_01"
 DEFAULT_H2_MJCF_OUT_DIR = f"{DEFAULT_ISAAC_ROOT}/h2_dual_sharpa_mjcf"

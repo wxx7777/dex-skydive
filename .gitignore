@@ -14,3 +14,4 @@ traces/
 *.mp4
 *.webm
 *.log
+MUJOCO_LOG.TXT
